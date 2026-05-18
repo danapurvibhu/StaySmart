@@ -1,0 +1,248 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  STUDENT
+  ADMIN
+  DRIVER
+}
+
+enum IssueStatus {
+  PENDING
+  IN_PROGRESS
+  FIXED
+  ESCALATED
+}
+
+enum IssuePriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum NotificationType {
+  ISSUE_CREATED
+  ISSUE_UPDATED
+  COMMENT_ADDED
+  VOTE_ADDED
+  BUS_DELAY
+  TRIP_UPDATED
+}
+
+enum TripStatus {
+  IDLE
+  ACTIVE
+  DELAYED
+  COMPLETED
+  CANCELLED
+}
+
+model User {
+  id              String         @id @default(cuid())
+  clerkId         String         @unique
+  email           String         @unique
+  name            String
+  role            UserRole       @default(STUDENT)
+  googleAvatarUrl String?
+  departmentId    String?
+  assignedBusId   String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  department      Department?    @relation(fields: [departmentId], references: [id])
+  issues          Issue[]        @relation("ReporterIssues")
+  adminNotes      AdminNote[]
+  comments        Comment[]
+  upvotes         Upvote[]
+  notifications   Notification[]
+  driverTrips     Trip[]         @relation("DriverTrips")
+  locationPings   BusLocation[]
+}
+
+model Department {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  code        String   @unique
+  description String?
+  users       User[]
+  issues      Issue[]
+}
+
+model Building {
+  id        String  @id @default(cuid())
+  name      String
+  code      String  @unique
+  rooms     Room[]
+}
+
+model Room {
+  id         String   @id @default(cuid())
+  roomNumber String   @unique
+  floor      String?
+  buildingId String
+  building   Building @relation(fields: [buildingId], references: [id], onDelete: Cascade)
+  issues     Issue[]
+}
+
+model Issue {
+  id                 String        @id @default(cuid())
+  title              String
+  description        String
+  category           String
+  roomNumber         String
+  buildingName       String
+  status             IssueStatus   @default(PENDING)
+  priority           IssuePriority @default(MEDIUM)
+  isAnonymous        Boolean       @default(false)
+  imageUrl           String?
+  imagePublicId      String?
+  fixProofImageUrl   String?
+  fixProofPublicId   String?
+  aiCategory         String?
+  aiDepartment       String?
+  aiUrgency          IssuePriority?
+  aiConfidence       Float?
+  aiExplanation      String?
+  reporterId         String?
+  departmentId       String?
+  roomId             String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  fixedAt            DateTime?
+  reporter           User?         @relation("ReporterIssues", fields: [reporterId], references: [id], onDelete: SetNull)
+  department         Department?   @relation(fields: [departmentId], references: [id])
+  room               Room?         @relation(fields: [roomId], references: [id])
+  comments           Comment[]
+  upvotes            Upvote[]
+  adminNotes         AdminNote[]
+  notifications      Notification[]
+
+  @@index([status, priority])
+  @@index([category])
+  @@index([roomNumber])
+  @@index([departmentId])
+}
+
+model Upvote {
+  id        String   @id @default(cuid())
+  issueId   String
+  userId    String
+  createdAt DateTime @default(now())
+  issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, userId])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  body      String
+  issueId   String
+  userId    String
+  createdAt DateTime @default(now())
+  issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AdminNote {
+  id        String   @id @default(cuid())
+  body      String
+  issueId   String
+  adminId   String
+  createdAt DateTime @default(now())
+  issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  admin     User     @relation(fields: [adminId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  type      NotificationType
+  title     String
+  body      String
+  readAt    DateTime?
+  userId    String
+  issueId   String?
+  tripId    String?
+  createdAt DateTime         @default(now())
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  issue     Issue?           @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  trip      Trip?            @relation(fields: [tripId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt])
+}
+
+model Bus {
+  id             String        @id @default(cuid())
+  name           String
+  registrationNo String        @unique
+  capacity       Int
+  routeId        String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  route          Route?        @relation(fields: [routeId], references: [id])
+  trips          Trip[]
+  locations      BusLocation[]
+}
+
+model Route {
+  id          String      @id @default(cuid())
+  name        String
+  code        String      @unique
+  startPoint  String
+  endPoint    String
+  buses       Bus[]
+  stops       RouteStop[]
+  createdAt   DateTime    @default(now())
+}
+
+model RouteStop {
+  id        String  @id @default(cuid())
+  name      String
+  sequence  Int
+  latitude  Float
+  longitude Float
+  routeId   String
+  route     Route   @relation(fields: [routeId], references: [id], onDelete: Cascade)
+}
+
+model Trip {
+  id            String         @id @default(cuid())
+  busId         String
+  driverId      String
+  status        TripStatus     @default(IDLE)
+  startedAt     DateTime?
+  stoppedAt     DateTime?
+  delayReason   String?
+  etaMinutes    Int?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  bus           Bus            @relation(fields: [busId], references: [id], onDelete: Cascade)
+  driver        User           @relation("DriverTrips", fields: [driverId], references: [id], onDelete: Cascade)
+  locations     BusLocation[]
+  notifications Notification[]
+}
+
+model BusLocation {
+  id        String   @id @default(cuid())
+  busId     String
+  tripId    String?
+  driverId  String
+  latitude  Float
+  longitude Float
+  speedKph  Float?
+  heading   Float?
+  etaMinutes Int?
+  createdAt DateTime @default(now())
+  bus       Bus      @relation(fields: [busId], references: [id], onDelete: Cascade)
+  trip      Trip?    @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  driver    User     @relation(fields: [driverId], references: [id], onDelete: Cascade)
+
+  @@index([busId, createdAt])
+  @@index([tripId, createdAt])
+}
